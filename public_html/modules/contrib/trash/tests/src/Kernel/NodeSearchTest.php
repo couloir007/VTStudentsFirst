@@ -13,8 +13,6 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Tests that search indexing handles trashed nodes.
- *
- * @group trash
  */
 #[CoversClass(TrashNodeSearch::class)]
 #[CoversMethod(NodeTrashHandler::class, 'searchPluginAlter')]

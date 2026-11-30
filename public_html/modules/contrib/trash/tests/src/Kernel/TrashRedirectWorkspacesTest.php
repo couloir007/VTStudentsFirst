@@ -13,8 +13,6 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Tests Trash integration with Redirect and Workspaces.
- *
- * @group trash
  */
 #[Group('trash')]
 #[RunTestsInSeparateProcesses]
@@ -161,7 +159,6 @@ class TrashRedirectWorkspacesTest extends TrashKernelTestBase {
     $alpha_redirects = $repository->findBySourcePath('alpha');
     $this->assertCount(1, $alpha_redirects, 'A redirect from /alpha to the node was created.');
     $alpha_redirect = reset($alpha_redirects);
-    assert($alpha_redirect instanceof Redirect);
     $this->assertEquals('internal:' . $node_path, $alpha_redirect->getRedirect()['uri']);
 
     // Give the redirect a non-default status code so we can later assert that
@@ -181,7 +178,6 @@ class TrashRedirectWorkspacesTest extends TrashKernelTestBase {
     $beta_redirects = $repository->findBySourcePath('beta');
     $this->assertCount(1, $beta_redirects, 'A redirect from /beta to the node was created.');
     $beta_redirect = reset($beta_redirects);
-    assert($beta_redirect instanceof Redirect);
 
     // Changing the alias to /beta again trashes the /beta redirect and must
     // restore the /alpha redirect trashed by the first flip, since its

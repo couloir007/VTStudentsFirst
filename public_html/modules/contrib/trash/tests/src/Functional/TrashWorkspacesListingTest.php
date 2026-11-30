@@ -21,8 +21,6 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  *
  * @see \Drupal\trash\Controller\TrashController::renderView()
  * @see \Drupal\trash\Controller\TrashController::renderFallbackTable()
- *
- * @group trash
  */
 #[Group('trash')]
 #[RunTestsInSeparateProcesses]
@@ -49,6 +47,7 @@ class TrashWorkspacesListingTest extends BrowserTestBase {
     'trash',
     'views',
     'workspaces',
+    'workspaces_ui',
   ];
 
   /**
@@ -61,11 +60,6 @@ class TrashWorkspacesListingTest extends BrowserTestBase {
    */
   protected function setUp(): void {
     parent::setUp();
-
-    // The workspaces_ui module was split out from workspaces in Drupal 11.1.
-    if (version_compare(\Drupal::VERSION, '11.1', '>')) {
-      \Drupal::service('module_installer')->install(['workspaces_ui']);
-    }
 
     $this->drupalCreateContentType(['type' => 'article', 'name' => 'Article']);
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\trash\Controller;
 
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Core\Cache\CacheableMetadata;
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\Datetime\DateFormatterInterface;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
@@ -14,13 +15,15 @@ use Drupal\Core\Entity\EntityTypeBundleInfoInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Entity\FieldableEntityInterface;
 use Drupal\Core\Entity\RevisionLogInterface;
+use Drupal\Core\Entity\TranslatableInterface;
+use Drupal\Core\Language\LanguageInterface;
 use Drupal\Core\Routing\TrustedRedirectResponse;
 use Drupal\Core\Url;
+use Drupal\trash\AutoPurgePeriod;
 use Drupal\trash\TrashManagerInterface;
 use Drupal\trash\TrashViewBuilder;
 use Drupal\user\EntityOwnerInterface;
 use Drupal\views\Views;
-use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -29,25 +32,19 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 class TrashController extends ControllerBase implements ContainerInjectionInterface {
 
+  /**
+   * Is the site multilingual?
+   */
+  protected bool $isMultilingual = FALSE;
+
   public function __construct(
     protected TrashManagerInterface $trashManager,
     protected EntityTypeBundleInfoInterface $bundleInfo,
     protected DateFormatterInterface $dateFormatter,
     protected TrashViewBuilder $viewBuilder,
     protected TimeInterface $time,
-  ) {}
-
-  /**
-   * {@inheritdoc}
-   */
-  public static function create(ContainerInterface $container): static {
-    return new static(
-      $container->get('trash.manager'),
-      $container->get('entity_type.bundle.info'),
-      $container->get('date.formatter'),
-      $container->get(TrashViewBuilder::class),
-      $container->get('datetime.time'),
-    );
+  ) {
+    $this->isMultilingual = $this->languageManager()->isMultilingual();
   }
 
   /**
@@ -56,8 +53,9 @@ class TrashController extends ControllerBase implements ContainerInjectionInterf
    * @param string|null $entity_type_id
    *   The ID of the entity type to render.
    *
-   * @return array
-   *   A render array.
+   * @return array|\Symfony\Component\HttpFoundation\RedirectResponse
+   *   A render array, or a redirect to the main trash page for the default
+   *   entity type.
    */
   public function listing(?string $entity_type_id = NULL): array|RedirectResponse {
     $enabled_entity_types = $this->trashManager->getEnabledEntityTypes();
@@ -94,10 +92,14 @@ class TrashController extends ControllerBase implements ContainerInjectionInterf
    *   \Drupal\Core\Render\RendererInterface::render().
    */
   protected function render(string $entity_type_id): array {
+    $build = [];
     $trash_settings = $this->config('trash.settings');
-    if ($trash_settings->get('auto_purge.enabled')) {
-      $timestamp = strtotime(sprintf('+%s', $trash_settings->get('auto_purge.after')));
-      $time_period = $this->dateFormatter->formatDiff($this->time->getCurrentTime(), $timestamp);
+    // TrashEntityPurger doesn't purge anything when the period can't be
+    // parsed, so there is no time period to show then.
+    $period = $trash_settings->get('auto_purge.enabled') ? AutoPurgePeriod::fromString((string) $trash_settings->get('auto_purge.after')) : NULL;
+    if ($period !== NULL) {
+      $now = $this->time->getCurrentTime();
+      $time_period = $this->dateFormatter->formatDiff($now, $period->end($now));
       $build['auto_purge_message'] = [
         '#type' => 'html_tag',
         '#tag' => 'p',
@@ -183,6 +185,7 @@ class TrashController extends ControllerBase implements ContainerInjectionInterf
    *   A render array.
    */
   protected function renderFallbackTable(EntityTypeInterface $entity_type): array {
+    $build = [];
     $header = $this->buildHeader($entity_type);
     $build['table'] = [
       '#type' => 'table',
@@ -194,8 +197,24 @@ class TrashController extends ControllerBase implements ContainerInjectionInterf
         'tags' => $entity_type->getListCacheTags(),
       ],
     ];
-    foreach ($this->load($entity_type, $header) as $entity) {
-      if ($row = $this->buildRow($entity)) {
+    /** @var \Drupal\Core\Entity\FieldableEntityInterface[] $entities */
+    $entities = $this->load($entity_type, $header);
+    $url_options = [
+      'language' => $this->languageManager->getCurrentLanguage(LanguageInterface::TYPE_INTERFACE),
+      'query' => $this->getDestinationArray(),
+    ];
+    foreach ($entities as $entity) {
+      if ($entity instanceof TranslatableInterface && $entity_type->isTranslatable()) {
+        foreach (array_keys($entity->getTranslationLanguages()) as $langcode) {
+          $translation = $entity->getTranslation($langcode);
+          if ($translation->get('deleted')->value &&
+            ($row = $this->buildRow($translation, $url_options))
+          ) {
+            $build['table']['#rows'][$entity->id() . '_' . $langcode]['data'] = $row;
+          }
+        }
+      }
+      elseif ($row = $this->buildRow($entity, $url_options)) {
         $build['table']['#rows'][$entity->id()] = $row;
       }
     }
@@ -240,6 +259,7 @@ class TrashController extends ControllerBase implements ContainerInjectionInterf
    *   A renderable array containing a table header column.
    */
   protected function buildHeader(EntityTypeInterface $entity_type): array {
+    $row = [];
     $row['label'] = [
       'data' => $this->t('Title'),
       'specifier' => $entity_type->getKey('label'),
@@ -264,6 +284,9 @@ class TrashController extends ControllerBase implements ContainerInjectionInterf
         'field' => $entity_type->getKey('published'),
       ];
     }
+    if ($this->isMultilingual && $entity_type->isTranslatable()) {
+      $row['language'] = $this->t('Language');
+    }
     if ($entity_type->entityClassImplements(RevisionLogInterface::class)) {
       /** @var \Drupal\Core\Entity\ContentEntityTypeInterface $entity_type */
       $row['revision_user'] = [
@@ -287,11 +310,14 @@ class TrashController extends ControllerBase implements ContainerInjectionInterf
    *
    * @param \Drupal\Core\Entity\FieldableEntityInterface $entity
    *   The entity for this row of the list.
+   * @param array $url_options
+   *   URL options for operation links.
    *
    * @return array
    *   A render array structure of fields for this entity.
    */
-  protected function buildRow(FieldableEntityInterface $entity): array {
+  protected function buildRow(FieldableEntityInterface $entity, array $url_options): array {
+    $row = [];
     $entity_type = $entity->getEntityType();
     if ($entity_type->hasLinkTemplate('canonical')
       && $entity_type->getLinkTemplate('canonical') != $entity_type->getLinkTemplate('edit-form')
@@ -324,6 +350,18 @@ class TrashController extends ControllerBase implements ContainerInjectionInterf
       $row['published'] = $entity->isPublished() ? $this->t('published') : $this->t('not published');
     }
 
+    if ($this->isMultilingual && $entity->getEntityType()->isTranslatable()) {
+      if ($entity instanceof TranslatableInterface && $entity->isDefaultTranslation()) {
+        $row['language'] = $this->t('<strong>@language_name (Original language)</strong>', [
+          '@language_name' => $entity->language()
+            ->getName(),
+        ]);
+      }
+      else {
+        $row['language'] = $entity->language()->getName();
+      }
+    }
+
     if ($entity_type->entityClassImplements(RevisionLogInterface::class)) {
       assert($entity instanceof RevisionLogInterface);
       $row['revision_user']['data'] = [
@@ -338,14 +376,19 @@ class TrashController extends ControllerBase implements ContainerInjectionInterf
       ? $this->entityTypeManager->getListBuilder($entity_type->id())
       : $this->entityTypeManager->createHandlerInstance(EntityListBuilder::class, $entity_type);
 
+    // The operations can vary per user, for example with the 'restore own'
+    // permissions, so their cacheability is kept, as core's
+    // EntityListBuilder::buildOperations() does.
+    $cacheability = new CacheableMetadata();
     $row['operations']['data'] = [
       '#type' => 'operations',
-      '#links' => $list_builder->getOperations($entity) ?? [],
+      '#links' => $list_builder->getOperations($entity, $cacheability) ?? [],
       // Allow links to use modals.
       '#attached' => [
         'library' => ['core/drupal.dialog.ajax'],
       ],
     ];
+    $cacheability->applyTo($row['operations']['data']);
 
     return $row;
   }

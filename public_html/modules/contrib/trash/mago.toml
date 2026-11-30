@@ -1,0 +1,11 @@
+version = "1"
+# The Drupal settings from drupal/mago.
+extends = "vendor/drupal/mago/drupal.mago.toml"
+# The lowest PHP version that the supported core releases accept.
+php-version = "8.3"
+
+[source]
+paths = ["."]
+# Read by the analyzer for their classes and functions. GitLab CI and
+# ddev-drupal-contrib build the site in web/.
+includes = ["vendor", "web"]

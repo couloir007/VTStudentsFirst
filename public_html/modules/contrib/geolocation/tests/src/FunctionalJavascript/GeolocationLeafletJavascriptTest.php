@@ -7,12 +7,14 @@ use Drupal\Core\Entity\Entity\EntityViewDisplay;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\views\Tests\ViewTestData;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Tests the leaflet JavaScript functionality.
  *
  * @group geolocation
  */
+#[RunTestsInSeparateProcesses]
 class GeolocationLeafletJavascriptTest extends GeolocationJavascriptTestBase {
 
   /**
@@ -34,7 +36,7 @@ class GeolocationLeafletJavascriptTest extends GeolocationJavascriptTestBase {
    *
    * @var array
    */
-  public static $testViews = ['geolocation_leaflet_test'];
+  public static array $testViews = ['geolocation_leaflet_test'];
 
   /**
    * {@inheritdoc}
@@ -110,7 +112,7 @@ class GeolocationLeafletJavascriptTest extends GeolocationJavascriptTestBase {
   /**
    * Tests the CommonMap style.
    */
-  public function testLeafletMap() {
+  public function testLeafletMap(): void {
     $this->drupalGet('geolocation-leaflet-test');
 
     $this->assertSession()->elementExists('css', '.geolocation-map-container');

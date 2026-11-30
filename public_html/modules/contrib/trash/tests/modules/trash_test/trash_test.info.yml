@@ -1,11 +1,11 @@
 name: 'Trash test'
 type: module
 description: 'Provides test entities for the Trash module.'
-core_version_requirement: ^10.3 | ^11
+core_version_requirement: ^11.3.3 | ^12
 dependencies:
   - drupal:trash
 
-# Information added by Drupal.org packaging script on 2026-10-24
-version: '3.0.36'
+# Information added by Drupal.org packaging script on 2026-11-26
+version: '3.1.3'
 project: 'trash'
-datestamp: 1792828416
+datestamp: 1795715597

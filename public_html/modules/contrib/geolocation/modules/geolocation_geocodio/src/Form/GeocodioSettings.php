@@ -16,7 +16,7 @@ class GeocodioSettings extends ConfigFormBase {
    * {@inheritdoc}
    */
   public function buildForm(array $form, FormStateInterface $form_state) {
-    $config = $this->configFactory->get('geolocation_geocodio.settings');
+    $config = $this->config('geolocation_geocodio.settings');
 
     $form['api_key'] = [
       '#type' => 'textfield',
@@ -54,7 +54,7 @@ class GeocodioSettings extends ConfigFormBase {
   /**
    * {@inheritdoc}
    */
-  public function submitForm(array &$form, FormStateInterface $form_state) {
+  public function submitForm(array &$form, FormStateInterface $form_state): void {
     $config = $this->configFactory()->getEditable('geolocation_geocodio.settings');
     $config->set('api_key', $form_state->getValue('api_key'));
     $config->set('fields', $form_state->getValue('fields'));

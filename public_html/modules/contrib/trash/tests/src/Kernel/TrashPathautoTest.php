@@ -13,8 +13,6 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Tests that trash operations suppress pathauto alias generation.
- *
- * @group trash
  */
 #[CoversClass(DefaultTrashHandler::class)]
 #[Group('trash')]

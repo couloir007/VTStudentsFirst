@@ -6,6 +6,7 @@ namespace Drupal\trash\Hook\TrashHandler;
 
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Hook\Attribute\Hook;
+use Drupal\menu_link_content\MenuLinkContentInterface;
 use Drupal\trash\Handler\DefaultTrashHandler;
 use Drupal\trash\Trash;
 use Drupal\workspaces\Event\WorkspacePostPublishEvent;
@@ -57,12 +58,34 @@ class MenuLinkContentTrashHandler extends DefaultTrashHandler implements EventSu
   /**
    * {@inheritdoc}
    */
-  public function postTrashDelete(EntityInterface $entity): void {
-    parent::postTrashDelete($entity);
+  public function preTrashDelete(EntityInterface $entity, array $langcodes): void {
+    parent::preTrashDelete($entity, $langcodes);
+    $this->resetDefinitionsOnRollback();
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function preTrashRestore(EntityInterface $entity, array $langcodes): void {
+    $this->resetDefinitionsOnRollback();
+    parent::preTrashRestore($entity, $langcodes);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function postTrashDelete(EntityInterface $entity, array $langcodes): void {
+    parent::postTrashDelete($entity, $langcodes);
+
+    // The menu_tree entry covers all languages of the link, so it is only
+    // removed once no live translation remains.
+    if (!Trash::entityHasAllTranslationsDeleted($entity)) {
+      return;
+    }
 
     // This needs to happen *after* the menu link is trashed, so its menu_tree
     // entry can be deleted.
-    /** @var \Drupal\menu_link_content\Entity\MenuLinkContent $entity */
+    assert($entity instanceof MenuLinkContentInterface);
     $entity::preDelete($this->entityTypeManager->getStorage('menu_link_content'), [$entity]);
   }
 
@@ -95,6 +118,19 @@ class MenuLinkContentTrashHandler extends DefaultTrashHandler implements EventSu
           }
         }
       });
+    });
+  }
+
+  /**
+   * Resets the static cache of the menu tree if the operation is rolled back.
+   */
+  protected function resetDefinitionsOnRollback(): void {
+    $this->trashManager->addOperationCallback(static function (bool $committed): void {
+      if (!$committed) {
+        // The menu link manager can't be injected, see onPostPublish().
+        // @phpstan-ignore globalDrupalDependencyInjection.useDependencyInjection
+        \Drupal::service('plugin.manager.menu.link')->resetDefinitions();
+      }
     });
   }
 

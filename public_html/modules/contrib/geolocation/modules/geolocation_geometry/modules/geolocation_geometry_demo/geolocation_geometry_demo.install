@@ -6,12 +6,13 @@
  */
 
 use Drupal\Component\Utility\Random;
+use Drupal\Core\Field\FieldPurger;
 use Drupal\field\Entity\FieldStorageConfig;
 
 /**
  * Implements hook_install().
  */
-function geolocation_geometry_demo_install() {
+function geolocation_geometry_demo_install(): void {
 
   /** @var \Drupal\Core\Extension\ModuleHandlerInterface $module_handler */
   $module_handler = \Drupal::service('module_handler');
@@ -68,7 +69,7 @@ function geolocation_geometry_demo_install() {
 /**
  * Implements hook_uninstall().
  */
-function geolocation_geometry_demo_uninstall() {
+function geolocation_geometry_demo_uninstall(): void {
   $node_storage = \Drupal::entityTypeManager()->getStorage('node');
 
   $node_storage->delete($node_storage->loadByProperties(['type' => 'geolocation_geometry_demo']));
@@ -83,5 +84,5 @@ function geolocation_geometry_demo_uninstall() {
     }
   }
 
-  field_purge_batch(100);
+  \Drupal::service(FieldPurger::class)->purgeBatch(100);
 }

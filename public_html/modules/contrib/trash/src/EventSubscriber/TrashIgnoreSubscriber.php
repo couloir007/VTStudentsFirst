@@ -173,7 +173,7 @@ class TrashIgnoreSubscriber implements EventSubscriberInterface {
     // UI-only delete protection (i.e. a content type can not be deleted if
     // there are existing nodes of that type.) Trash needs to allow this
     // protection to work even when there are trashed entities of that type.
-    if ($entity_form = $this->routeMatch->getRouteObject()->getDefault('_entity_form')) {
+    if ($entity_form = $this->routeMatch->getRouteObject()?->getDefault('_entity_form')) {
       // If no operation is provided, use 'default'.
       $entity_form .= '.default';
       [$entity_type_id, $operation] = explode('.', $entity_form);
@@ -211,6 +211,20 @@ class TrashIgnoreSubscriber implements EventSubscriberInterface {
   }
 
   /**
+   * Sets the trash context to 'ignore' for a workspace publish.
+   *
+   * @param \Drupal\workspaces\Event\WorkspacePrePublishEvent $event
+   *   The event.
+   */
+  public function onWorkspacePrePublish(WorkspacePrePublishEvent $event): void {
+    // Core doesn't dispatch the post-publish event for a stopped publish, so
+    // nothing would restore the context.
+    if (!$event->isPublishingStopped()) {
+      $this->ignoreTrashContext();
+    }
+  }
+
+  /**
    * Restores the trash context to what it was before ignoreTrashContext().
    */
   public function restoreTrashContext(): void {
@@ -240,6 +254,7 @@ class TrashIgnoreSubscriber implements EventSubscriberInterface {
    * {@inheritdoc}
    */
   public static function getSubscribedEvents(): array {
+    $events = [];
     // Our ignore subscriber needs to run before language negotiation (which has
     // a priority of 255), but immediately after the authentication subscriber
     // (which has a priority of 300) in order to allow route enhancers (e.g.
@@ -267,7 +282,7 @@ class TrashIgnoreSubscriber implements EventSubscriberInterface {
     $events[KernelEvents::EXCEPTION][] = ['onException'];
 
     if (class_exists(WorkspacePublishEvent::class)) {
-      $events[WorkspacePrePublishEvent::class][] = ['ignoreTrashContext'];
+      $events[WorkspacePrePublishEvent::class][] = ['onWorkspacePrePublish'];
       $events[WorkspacePostPublishEvent::class][] = ['restoreTrashContext'];
     }
     if (class_exists(PreImportEvent::class)) {

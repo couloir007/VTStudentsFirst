@@ -7,6 +7,6 @@ dependencies:
   - drupal:node
 
 # Information added by Drupal.org packaging script on 2026-11-18
-version: '8.x-1.11'
+version: '8.x-1.12'
 project: 'embed'
-datestamp: 1795024312
+datestamp: 1795029440

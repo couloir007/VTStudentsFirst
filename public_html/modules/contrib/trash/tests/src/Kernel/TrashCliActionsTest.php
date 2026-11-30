@@ -10,8 +10,6 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Tests the entity type validation shared by the Trash CLI commands.
- *
- * @group trash
  */
 #[Group('trash')]
 #[RunTestsInSeparateProcesses]

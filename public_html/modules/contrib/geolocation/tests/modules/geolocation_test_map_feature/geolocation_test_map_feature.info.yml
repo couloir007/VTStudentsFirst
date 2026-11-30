@@ -1,0 +1,13 @@
+name: 'Geolocation Map Feature Test'
+type: module
+description: 'Support module providing map features for Geolocation tests'
+package: Testing
+dependencies:
+  - geolocation:geolocation
+hidden: true
+core_version_requirement: ^10 || ^11 || ^12
+
+# Information added by Drupal.org packaging script on 2026-11-14
+version: '4.1.1'
+project: 'geolocation'
+datestamp: 1794638522

@@ -6,8 +6,8 @@ namespace Drupal\trash\File;
 
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Entity\FieldableEntityInterface;
-use Drupal\Core\Entity\TranslatableInterface;
 use Drupal\Core\Field\EntityReferenceFieldItemListInterface;
+use Drupal\trash\TrashStorageInterface;
 
 /**
  * Provides file entity integration for trash handlers.
@@ -16,6 +16,8 @@ use Drupal\Core\Field\EntityReferenceFieldItemListInterface;
  * left to the caller (a user action or a module such as media_file_delete).
  * When it does happen in the same request, the files share the entity's
  * deletion timestamp, and this trait uses that to bring them back on restore.
+ *
+ * @phpstan-require-extends \Drupal\trash\Handler\DefaultTrashHandler
  */
 trait FileIntegrationTrait {
 
@@ -35,34 +37,28 @@ trait FileIntegrationTrait {
   }
 
   /**
-   * Returns the file entity IDs referenced by any translation of the entity.
+   * Returns the file entity IDs referenced by the given translation.
    *
    * Every entity reference field targeting files counts, including base
    * fields such as the media thumbnail, so a shared thumbnail file that was
    * trashed together with the entity comes back with it.
    *
-   * @param \Drupal\Core\Entity\FieldableEntityInterface $entity
-   *   The entity whose fields to inspect.
+   * @param \Drupal\Core\Entity\FieldableEntityInterface $translation
+   *   The entity translation whose fields to inspect.
    *
    * @return int[]
    *   The referenced file IDs, without duplicates.
    */
-  protected function getReferencedFileIds(FieldableEntityInterface $entity): array {
-    $translations = $entity instanceof TranslatableInterface
-      ? array_map($entity->getTranslation(...), array_keys($entity->getTranslationLanguages()))
-      : [$entity];
-
+  protected function getReferencedFileIds(FieldableEntityInterface $translation): array {
     $file_ids = [];
-    foreach ($translations as $translation) {
-      foreach ($translation->getFields() as $field) {
-        if (!$field instanceof EntityReferenceFieldItemListInterface
-          || $field->getFieldDefinition()->getSetting('target_type') !== 'file') {
-          continue;
-        }
-        foreach ($field as $item) {
-          if ($item->target_id !== NULL) {
-            $file_ids[] = (int) $item->target_id;
-          }
+    foreach ($translation->getFields() as $field) {
+      if (!$field instanceof EntityReferenceFieldItemListInterface
+        || $field->getFieldDefinition()->getSetting('target_type') !== 'file') {
+        continue;
+      }
+      foreach ($field as $item) {
+        if ($item->target_id !== NULL) {
+          $file_ids[] = (int) $item->target_id;
         }
       }
     }
@@ -71,34 +67,41 @@ trait FileIntegrationTrait {
   }
 
   /**
-   * Restores files that were trashed together with the entity.
+   * Restores files that were trashed together with the restored translations.
    *
-   * A file is restored when the entity references it and its deletion
-   * timestamp matches the entity's. Files trashed on their own keep a
-   * different timestamp and stay in the trash.
+   * A file is restored when a restored translation references it and its
+   * deletion timestamp matches that translation's. Files trashed on their own
+   * keep a different timestamp and stay in the trash, and so do files that
+   * only belong to translations which are still trashed.
    *
    * @param \Drupal\Core\Entity\EntityInterface $entity
    *   The entity being restored.
-   * @param int|string $deleted_timestamp
-   *   The timestamp when the entity was deleted.
+   * @param array<string, int|string> $deleted_timestamps
+   *   The deletion timestamps of the restored translations, keyed by
+   *   langcode.
    */
-  protected function restoreAssociatedFiles(EntityInterface $entity, int|string $deleted_timestamp): void {
+  protected function restoreAssociatedFiles(EntityInterface $entity, array $deleted_timestamps): void {
     if (!$this->shouldHandleFiles($entity)) {
       return;
     }
 
-    assert($entity instanceof FieldableEntityInterface);
-    $file_ids = $this->getReferencedFileIds($entity);
-    if ($file_ids === []) {
+    $file_storage = $this->entityTypeManager->getStorage('file');
+    $query = $file_storage->getQuery()->accessCheck(FALSE);
+    $conditions = $query->orConditionGroup();
+    foreach ($this->getHandledTranslations($entity, array_keys($deleted_timestamps)) as $langcode => $translation) {
+      $file_ids = $this->getReferencedFileIds($translation);
+      if ($file_ids !== []) {
+        $conditions->condition($query->andConditionGroup()
+          ->condition('fid', $file_ids, 'IN')
+          ->condition('deleted', $deleted_timestamps[$langcode])
+        );
+      }
+    }
+    if ($conditions->count() === 0) {
       return;
     }
 
-    $file_storage = $this->entityTypeManager->getStorage('file');
-    $ids = $file_storage->getQuery()
-      ->accessCheck(FALSE)
-      ->condition('fid', $file_ids, 'IN')
-      ->condition('deleted', $deleted_timestamp)
-      ->execute();
+    $ids = $query->condition($conditions)->execute();
     if (empty($ids)) {
       return;
     }
@@ -106,6 +109,7 @@ trait FileIntegrationTrait {
     $files = $this->trashManager->executeInTrashContext('ignore', function () use ($file_storage, $ids) {
       return $file_storage->loadMultiple($ids);
     });
+    assert($file_storage instanceof TrashStorageInterface);
     $file_storage->restoreFromTrash(array_values($files));
   }
 

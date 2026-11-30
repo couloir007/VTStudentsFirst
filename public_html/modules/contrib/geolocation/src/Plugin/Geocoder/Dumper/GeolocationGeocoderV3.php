@@ -25,6 +25,7 @@ class GeolocationGeocoderV3 extends DumperBase {
 
     unset($data['latitude'], $data['longitude'], $data['bounds']);
 
+    // @phpstan-ignore return.type
     return [
       'lat' => $lat,
       'lng' => $lng,

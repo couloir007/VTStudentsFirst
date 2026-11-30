@@ -266,10 +266,6 @@ return [
             'CNH',
             'Chinese Yuan (offshore)',
         ],
-        'CNX' => [
-            'CNX',
-            'Chinese People’s Bank Dollar',
-        ],
         'CNY' => [
             'CN¥',
             'Chinese Yuan',
@@ -540,7 +536,7 @@ return [
         ],
         'KGS' => [
             'KGS',
-            'Kyrgystani Som',
+            'Kyrgyz Som',
         ],
         'KHR' => [
             'KHR',
@@ -1086,6 +1082,10 @@ return [
             'EC$',
             'East Caribbean Dollar',
         ],
+        'XCG' => [
+            'Cg.',
+            'Caribbean guilder',
+        ],
         'XEU' => [
             'XEU',
             'European Currency Unit',
@@ -1162,9 +1162,13 @@ return [
             'ZWD',
             'Zimbabwean Dollar (1980–2008)',
         ],
+        'ZWG' => [
+            'ZWG',
+            'Zimbabwean Gold',
+        ],
         'ZWL' => [
             'ZWL',
-            'Zimbabwean Dollar (2009)',
+            'Zimbabwean Dollar (2009–2024)',
         ],
         'ZWR' => [
             'ZWR',

@@ -6,6 +6,7 @@ namespace Drupal\trash;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\DependencyInjection\DependencySerializationTrait;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\Core\Queue\QueueFactory;
@@ -15,6 +16,8 @@ use Drupal\Core\Site\Settings;
  * Purges content automatically when a given time has passed.
  */
 class TrashEntityPurger {
+
+  use DependencySerializationTrait;
 
   /**
    * The name of the queue that holds local items to be purged.
@@ -37,11 +40,10 @@ class TrashEntityPurger {
    * Populates the purge queue with items that have to be deleted.
    */
   public function populatePurgeQueue(string $entity_type_id): void {
-    $now = $this->time->getCurrentTime();
     $config = $this->configFactory->get('trash.settings');
-    $datetime = strtotime(sprintf('-%s', $config->get('auto_purge.after')), $now);
+    $period = AutoPurgePeriod::fromString((string) $config->get('auto_purge.after'));
 
-    if ($datetime === FALSE) {
+    if ($period === NULL) {
       $this->loggerFactory->get('trash')->error("The 'auto_purge.after' setting (@value) could not be parsed. Auto-purge is skipped for @entity_type_id until it is fixed.", [
         '@value' => $config->get('auto_purge.after'),
         '@entity_type_id' => $entity_type_id,
@@ -49,6 +51,7 @@ class TrashEntityPurger {
       return;
     }
 
+    $datetime = $period->cutoff($this->time->getCurrentTime());
     $queue = $this->queueFactory->get(self::PURGE_QUEUE_NAME);
 
     $ids = $this->entityTypeManager

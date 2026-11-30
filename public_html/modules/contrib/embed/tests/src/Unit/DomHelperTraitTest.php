@@ -8,12 +8,13 @@ use Drupal\Component\Serialization\Json;
 use Drupal\Component\Utility\Html;
 use Drupal\embed\DomHelperTrait;
 use Drupal\Tests\UnitTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Tests \Drupal\embed\DomHelperTrait.
- *
- * @group embed
  */
+#[Group('embed')]
 class DomHelperTraitTest extends UnitTestCase {
   use DomHelperTrait;
 
@@ -58,9 +59,8 @@ class DomHelperTraitTest extends UnitTestCase {
 
   /**
    * Tests DomHelperTrait::setNodeContent().
-   *
-   * @dataProvider providerTestSetNodeContent
    */
+  #[DataProvider('providerTestSetNodeContent')]
   public function testSetNodeContent($content, $expected_output) {
     $this->setNodeContent($this->node, $content);
     $this->assertEquals(Html::serialize($this->document), $expected_output);
@@ -96,9 +96,8 @@ class DomHelperTraitTest extends UnitTestCase {
 
   /**
    * Test DomHelperTrait::replaceNodeContent().
-   *
-   * @dataProvider providerTestReplaceNodeContent
    */
+  #[DataProvider('providerTestReplaceNodeContent')]
   public function testReplaceNodeContent($content, $expected_output) {
     $this->replaceNodeContent($this->node, $content);
     $this->assertEquals($expected_output, Html::serialize($this->document));

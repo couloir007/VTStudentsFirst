@@ -266,10 +266,6 @@ return [
             'CNH',
             'Chinese yuan (offshore)',
         ],
-        'CNX' => [
-            'CNX',
-            'dollar van de Chinese Volksbank',
-        ],
         'CNY' => [
             'CN¥',
             'Chinese yuan',
@@ -1086,6 +1082,10 @@ return [
             'EC$',
             'Oost-Caribische dollar',
         ],
+        'XCG' => [
+            'Cg.',
+            'Caribische gulden',
+        ],
         'XEU' => [
             'XEU',
             'European Currency Unit',
@@ -1161,6 +1161,10 @@ return [
         'ZWD' => [
             'ZWD',
             'Zimbabwaanse dollar',
+        ],
+        'ZWG' => [
+            'ZiG',
+            'Zimbabwe Gold',
         ],
         'ZWL' => [
             'ZWL',

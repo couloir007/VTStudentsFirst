@@ -113,7 +113,7 @@ abstract class TrashKernelTestBase extends KernelTestBase {
    *   (optional) A specific revision to load instead of the default revision.
    *
    * @return ($storage is \Drupal\Core\Entity\ContentEntityStorageInterface ?
-   *   \Drupal\Core\Entity\ContentEntityInterface :
+   *   \Drupal\Core\Entity\ContentEntityInterface|null :
    *   \Drupal\Core\Entity\EntityInterface|null) An entity or NULL if the
    *   entity was truly not found.
    */
@@ -217,9 +217,11 @@ abstract class TrashKernelTestBase extends KernelTestBase {
    *   The loaded entity, or NULL if not found.
    */
   protected function loadTrashedEntity(string $entity_type_id, int|string $entity_id): ?ContentEntityInterface {
-    return $this->getTrashManager()->executeInTrashContext('ignore', fn () =>
+    $entity = $this->getTrashManager()->executeInTrashContext('ignore', fn () =>
       $this->getEntityTypeManager()->getStorage($entity_type_id)->load($entity_id)
     );
+    assert($entity === NULL || $entity instanceof ContentEntityInterface);
+    return $entity;
   }
 
   /**
@@ -229,11 +231,14 @@ abstract class TrashKernelTestBase extends KernelTestBase {
    *   The entity type ID.
    * @param int|string $entity_id
    *   The entity ID.
+   * @param string[] $langcodes
+   *   (optional) The translation langcodes to restore. Defaults to all
+   *   translations.
    */
-  protected function restoreEntity(string $entity_type_id, int|string $entity_id): void {
-    $this->getTrashManager()->executeInTrashContext('ignore', function () use ($entity_type_id, $entity_id): void {
+  protected function restoreEntity(string $entity_type_id, int|string $entity_id, array $langcodes = []): void {
+    $this->getTrashManager()->executeInTrashContext('ignore', function () use ($entity_type_id, $entity_id, $langcodes): void {
       if ($entity = $this->getEntityTypeManager()->getStorage($entity_type_id)->load($entity_id)) {
-        Trash::restoreEntity($entity);
+        Trash::restoreEntity($entity, $langcodes);
       }
     });
   }

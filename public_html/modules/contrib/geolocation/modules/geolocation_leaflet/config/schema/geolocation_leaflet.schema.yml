@@ -124,12 +124,12 @@ geolocation.geocoder.photon:
   type: geolocation_geocoder
   label: 'Photon geocoder'
   mapping:
-    autocomplete_min_length:
-      type: integer
-      label: 'Autocomplete MinLength'
     location_priority:
       type: geolocation.element.input
       label: 'Location Priority'
+    bbox:
+      type: geolocation.element.boundary
+      label: 'Bounding Box'
     remove_duplicates:
       type: boolean
       label: 'Remove Duplicates'

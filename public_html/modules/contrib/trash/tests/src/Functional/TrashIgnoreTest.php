@@ -10,12 +10,14 @@ use Drupal\Tests\BrowserTestBase;
 use Drupal\trash\Trash;
 use Drupal\trash_test\Entity\TrashTestEntity;
 use Drupal\Tests\node\Traits\ContentTypeCreationTrait;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Tests the trash ignore functionality.
- *
- * @group trash
  */
+#[Group('trash')]
+#[RunTestsInSeparateProcesses]
 class TrashIgnoreTest extends BrowserTestBase {
 
   use ContentTypeCreationTrait;
@@ -159,7 +161,7 @@ class TrashIgnoreTest extends BrowserTestBase {
       'cookies' => $this->getSessionCookies(),
       'http_errors' => FALSE,
     ]);
-    $this->assertEquals(200, $response->getStatusCode());
+    $this->assertSame(200, $response->getStatusCode());
 
     $storage = $this->container->get('entity_type.manager')->getStorage('node');
     $reloaded = $this->container->get('trash.manager')

@@ -2,6 +2,7 @@
 
 namespace Drupal\geolocation\Plugin\views\argument;
 
+use Drupal\views\Attribute\ViewsArgument;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\geolocation\GeocoderManager;
@@ -11,41 +12,26 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * Argument handler for geolocation.
  *
  * @ingroup views_argument_handlers
- *
- * @ViewsArgument("geolocation_geocoder_argument")
  */
+#[ViewsArgument(id: 'geolocation_geocoder_argument')]
 class GeocoderArgument extends ProximityArgument implements ContainerFactoryPluginInterface {
 
-
   /**
-   * The GeocoderManager object.
-   *
-   * @var \Drupal\geolocation\GeocoderManager
+   * {@inheritdoc}
    */
-  protected $geocoderManager;
-
-  /**
-   * Constructs a Handler object.
-   *
-   * @param array $configuration
-   *   A configuration array containing information about the plugin instance.
-   * @param string $plugin_id
-   *   The plugin_id for the plugin instance.
-   * @param mixed $plugin_definition
-   *   The plugin implementation definition.
-   * @param \Drupal\geolocation\GeocoderManager $geocoder_manager
-   *   Geocoder manager.
-   */
-  public function __construct(array $configuration, $plugin_id, $plugin_definition, GeocoderManager $geocoder_manager) {
+  public function __construct(
+    array $configuration,
+    $plugin_id,
+    $plugin_definition,
+    protected GeocoderManager $geocoderManager,
+  ) {
     parent::__construct($configuration, $plugin_id, $plugin_definition);
-
-    $this->geocoderManager = $geocoder_manager;
   }
 
   /**
    * {@inheritdoc}
    */
-  public static function create(ContainerInterface $container, array $configuration, $plugin_id, $plugin_definition) {
+  public static function create(ContainerInterface $container, array $configuration, $plugin_id, $plugin_definition): GeocoderArgument {
     return new static(
       $configuration,
       $plugin_id,
@@ -57,7 +43,7 @@ class GeocoderArgument extends ProximityArgument implements ContainerFactoryPlug
   /**
    * {@inheritdoc}
    */
-  protected function defineOptions() {
+  protected function defineOptions(): array {
     return array_replace_recursive(
       parent::defineOptions(),
       [
@@ -69,8 +55,13 @@ class GeocoderArgument extends ProximityArgument implements ContainerFactoryPlug
 
   /**
    * {@inheritdoc}
+   *
+   * @param array $form
+   *   Form.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   Form state.
    */
-  public function buildOptionsForm(&$form, FormStateInterface $form_state) {
+  public function buildOptionsForm(&$form, FormStateInterface $form_state): void {
     parent::buildOptionsForm($form, $form_state);
 
     $geocoder_options = [];
@@ -132,51 +123,54 @@ class GeocoderArgument extends ProximityArgument implements ContainerFactoryPlug
   /**
    * Processes the passed argument into an array of relevant geolocation data.
    *
-   * @return array|bool
+   * @return array
    *   The calculated values.
    */
-  public function getParsedReferenceLocation() {
-    // Cache the vales so this only gets processed once.
-    static $values;
-
-    if (!isset($values)) {
-      $matches = [];
-      preg_match('/^([^<>=]+)([<>=]+)([0-9.]+)(.*$)/', $this->getValue(), $matches);
-
-      if (count($matches) < 4) {
-        return [];
-      }
-
-      $geocoder = $this->geocoderManager->getGeocoder($this->options['geocoder'], $this->options['geocoder_settings']);
-      if (empty($geocoder)) {
-        return [];
-      }
-
-      $coordinates = $geocoder->geocode($matches[1]);
-      if (empty($coordinates)) {
-        return [];
-      }
-
-      $values = $coordinates['location'];
-
-      if (in_array($matches[2], [
-        '<>',
-        '=',
-        '>=',
-        '<=',
-        '>',
-        '<',
-      ])) {
-        $values['operator'] = $matches[2];
-      }
-      else {
-        return [];
-      }
-      $values['distance'] = floatval($matches[3]);
-      $values['unit'] = empty($matches[4]) ? 'km' : $matches[4];
+  public function getParsedReferenceLocation(): array {
+    // Cache the values so this only gets processed once per handler - this
+    // geocodes, so it must not run again for every caller.
+    if (isset($this->parsedReferenceLocation)) {
+      return $this->parsedReferenceLocation;
     }
 
-    return $values;
+    $matches = [];
+    preg_match('/^([^<>=]+)([<>=]+)([0-9.]+)(.*$)/', $this->getValue(), $matches);
+
+    if (count($matches) < 4) {
+      return [];
+    }
+
+    $geocoder = $this->geocoderManager->getGeocoder($this->options['geocoder'], $this->options['geocoder_settings']);
+    if (empty($geocoder)) {
+      return [];
+    }
+
+    $coordinates = $geocoder->geocode($matches[1]);
+    if (empty($coordinates)) {
+      return [];
+    }
+
+    $values = $coordinates['location'];
+
+    if (in_array($matches[2], [
+      '<>',
+      '=',
+      '>=',
+      '<=',
+      '>',
+      '<',
+    ])) {
+      $values['operator'] = $matches[2];
+    }
+    else {
+      return [];
+    }
+    $values['distance'] = floatval($matches[3]);
+    $values['unit'] = empty($matches[4]) ? 'km' : $matches[4];
+
+    $this->parsedReferenceLocation = $values;
+
+    return $this->parsedReferenceLocation;
   }
 
 }

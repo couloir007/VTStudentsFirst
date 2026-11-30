@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\trash\Kernel;
 
+use Drupal\Core\Access\AccessResult;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\file\Entity\File;
@@ -20,8 +21,6 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Tests that restoring an entity restores the files trashed together with it.
- *
- * @group trash
  */
 #[CoversClass(DefaultTrashHandler::class)]
 #[Group('trash')]
@@ -77,11 +76,22 @@ class TrashFileIntegrationTest extends TrashKernelTestBase {
 
   /**
    * Tests that a file trashed together with its media comes back on restore.
+   *
+   * Also tests that the 'restore own' permissions check each entity's own
+   * owner, when the media item and its file have different owners.
    */
   public function testRestoreBringsBackCoTrashedFile(): void {
+    $media_owner = $this->createUser(['restore own media entities', 'restore own file entities']);
+    $file_owner = $this->createUser(['restore own media entities', 'restore own file entities']);
+    $restorer = $this->createUser(['restore media entities', 'restore file entities']);
+
     $file = $this->createPublicFile('public://media-files/report.pdf', 'REPORT');
+    $file->setOwnerId($file_owner->id());
+    $file->save();
     $original_uri = $file->getFileUri();
     $media = $this->createMedia($file);
+    $media->setOwnerId($media_owner->id());
+    $media->save();
 
     // A second media item sharing the file, so the shared file is restored
     // once and the second restore finds it already live.
@@ -99,6 +109,19 @@ class TrashFileIntegrationTest extends TrashKernelTestBase {
     $this->assertSame($trashed_media->get('deleted')->value, $trashed_file->get('deleted')->value);
     $this->assertFileDoesNotExist($original_uri);
     $this->assertFileExists($trashed_file->getFileUri());
+
+    foreach ([
+      [$trashed_file, $file_owner, $media_owner],
+      [$trashed_media, $media_owner, $file_owner],
+    ] as [$entity, $owner, $non_owner]) {
+      $this->assertTrue($entity->access('restore', $owner));
+      $this->assertFalse($entity->access('restore', $non_owner));
+      $this->assertTrue($entity->access('restore', $restorer));
+      $this->assertFalse($entity->access('purge', $owner));
+      $result = $entity->access('restore', $owner, TRUE);
+      assert($result instanceof AccessResult);
+      $this->assertContains('user', $result->getCacheContexts());
+    }
 
     $this->restoreEntity('media', $media->id());
     $this->assertNotEmpty(Media::load($media->id()));
@@ -151,9 +174,9 @@ class TrashFileIntegrationTest extends TrashKernelTestBase {
   }
 
   /**
-   * Tests that the files of every translation are restored.
+   * Tests that files are paired with the translation that references them.
    */
-  public function testTranslationFilesAreRestored(): void {
+  public function testTranslationFilesFollowTheirTranslation(): void {
     ConfigurableLanguage::createFromLangcode('fr')->save();
 
     $en_file = $this->createPublicFile('public://en.txt', 'EN');
@@ -164,17 +187,41 @@ class TrashFileIntegrationTest extends TrashKernelTestBase {
       $this->sourceField => ['target_id' => $fr_file->id()],
     ]);
     $media->save();
+    $media_id = $media->id();
 
-    $media->delete();
-    $en_file->delete();
+    // Removing a translation trashes only that translation. Trashing its file
+    // in the same request pairs the two, as media_file_delete does.
+    $media = Media::load($media_id);
+    $media->removeTranslation('fr');
+    $media->save();
     $fr_file->delete();
-    $this->assertEmpty(Media::load($media->id()));
+    $this->assertNotEmpty(Media::load($media_id));
+    $this->assertNotEmpty(File::load($en_file->id()));
+    $this->assertEmpty(File::load($fr_file->id()));
+
+    $this->restoreEntity('media', $media_id, ['fr']);
+    $media = Media::load($media_id);
+    $this->assertTrue($media->hasTranslation('fr'));
+    $this->assertNotEmpty(File::load($fr_file->id()));
+    $this->assertNotEmpty(File::load($en_file->id()));
+
+    // Trash everything, then restore one translation at a time. Each restore
+    // brings back only the file of the restored translation.
+    $media->delete();
+    File::load($en_file->id())->delete();
+    File::load($fr_file->id())->delete();
+    $this->assertEmpty(Media::load($media_id));
     $this->assertEmpty(File::load($en_file->id()));
     $this->assertEmpty(File::load($fr_file->id()));
 
-    $this->restoreEntity('media', $media->id());
-    $this->assertNotEmpty(Media::load($media->id()));
+    $this->restoreEntity('media', $media_id, ['en']);
+    $media = Media::load($media_id);
+    $this->assertNotEmpty($media);
+    $this->assertNotEmpty($media->getTranslation('fr')->get('deleted')->value);
     $this->assertNotEmpty(File::load($en_file->id()));
+    $this->assertEmpty(File::load($fr_file->id()));
+
+    $this->restoreEntity('media', $media_id, ['fr']);
     $this->assertNotEmpty(File::load($fr_file->id()));
   }
 

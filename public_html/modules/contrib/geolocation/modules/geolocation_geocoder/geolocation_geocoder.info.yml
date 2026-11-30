@@ -1,0 +1,13 @@
+name: Geolocation - Geocoder
+type: module
+description: 'Geocoder module integration.'
+core_version_requirement: ^10 || ^11 || ^12
+package: Geolocation
+dependencies:
+  - geolocation:geolocation
+  - geocoder:geocoder
+
+# Information added by Drupal.org packaging script on 2026-11-14
+version: '4.1.1'
+project: 'geolocation'
+datestamp: 1794638522

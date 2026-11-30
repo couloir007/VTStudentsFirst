@@ -8,20 +8,24 @@ use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Datetime\DateFormatterInterface;
 use Drupal\Core\Entity\ContentEntityDeleteForm;
+use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\Form\DeleteMultipleForm;
-use Drupal\Core\Entity\TranslatableInterface;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Hook\Attribute\Hook;
+use Drupal\Core\Language\LanguageManagerInterface;
+use Drupal\Core\Routing\RouteBuilderInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
 use Drupal\trash\Form\TrashSettingsForm;
 use Drupal\trash\Handler\TrashHandlerInterface;
+use Drupal\trash\AutoPurgePeriod;
 use Drupal\trash\TrashEntityPurger;
 use Drupal\trash\TrashManagerInterface;
+use Drupal\user\EntityOwnerInterface;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -35,12 +39,14 @@ class TrashHooks {
   public function __construct(
     protected EntityTypeManagerInterface $entityTypeManager,
     protected TrashManagerInterface $trashManager,
+    protected LanguageManagerInterface $languageManager,
     protected TrashEntityPurger $trashEntityPurger,
     protected ConfigFactoryInterface $configFactory,
     protected ModuleHandlerInterface $moduleHandler,
     protected AccountInterface $currentUser,
     protected DateFormatterInterface $dateFormatter,
     protected TimeInterface $time,
+    protected RouteBuilderInterface $routeBuilder,
   ) {}
 
   /**
@@ -59,13 +65,11 @@ class TrashHooks {
 
     $entity_type = $bundle = $entity = NULL;
     if ($is_entity_delete_form) {
-      assert($form_object instanceof ContentEntityDeleteForm);
       $entity = $form_object->getEntity();
       $entity_type = $entity->getEntityType();
       $bundle = $entity->bundle();
     }
     elseif ($is_entity_multiple_delete_form) {
-      assert($form_object instanceof DeleteMultipleForm);
       $entity_type_call = function () {
         // @phpstan-ignore-next-line
         return $this->entityType;
@@ -111,12 +115,28 @@ class TrashHooks {
       ])->toString(),
     ];
 
-    // Use different messages based on the user's access level.
-    if ($this->currentUser->hasPermission('restore ' . $entity_type->id() . ' entities')) {
+    // Use different messages based on the user's access level. Owners who can
+    // restore their own entities get the full message on the single delete
+    // form. The multiple delete forms keep the shorter one, since their
+    // selection can include entities owned by other users.
+    $can_restore = $this->currentUser->hasPermission('restore ' . $entity_type->id() . ' entities');
+    if (!$can_restore
+      && $entity instanceof EntityOwnerInterface
+      && $this->currentUser->hasPermission('restore own ' . $entity_type->id() . ' entities')
+    ) {
+      // The message depends on the owner, so it varies per user.
+      $form['#cache']['contexts'][] = 'user';
+      $can_restore = $this->currentUser->isAuthenticated()
+        && (string) $entity->getOwnerId() === (string) $this->currentUser->id();
+    }
+    if ($can_restore) {
       $trash_settings = $this->configFactory->get('trash.settings');
-      if ($trash_settings->get('auto_purge.enabled')) {
-        $timestamp = strtotime(sprintf('+%s', $trash_settings->get('auto_purge.after')));
-        $params['@time_period'] = $this->dateFormatter->formatDiff($this->time->getCurrentTime(), $timestamp);
+      // TrashEntityPurger doesn't purge anything when the period can't be
+      // parsed, so the message without a time period applies then.
+      $period = $trash_settings->get('auto_purge.enabled') ? AutoPurgePeriod::fromString((string) $trash_settings->get('auto_purge.after')) : NULL;
+      if ($period !== NULL) {
+        $now = $this->time->getCurrentTime();
+        $params['@time_period'] = $this->dateFormatter->formatDiff($now, $period->end($now));
 
         $entity_delete_label = $this->t('Deleting this @label will move it to the <a href=":link">trash</a>. You can restore it from the trash for a limited period of time (@time_period) if necessary.', $params);
         $entity_multiple_delete_label = $this->t('Deleting these @label will move them to the <a href=":link">trash</a>. You can restore them from the trash for a limited period of time (@time_period) if necessary.', $params);
@@ -133,41 +153,6 @@ class TrashHooks {
     else {
       $entity_delete_label = $this->t('Deleting this @label will move it to the trash.', $params);
       $entity_multiple_delete_label = $this->t('Deleting these @label will move them to the trash.', $params);
-    }
-
-    // Prevent deleting individual translations.
-    // @todo Remove this after https://www.drupal.org/i/3376216 is fixed.
-    if ($is_entity_delete_form && $entity instanceof TranslatableInterface && $entity->isTranslatable() && !$entity->isDefaultTranslation()) {
-      $entity_delete_label = $this->t('Deleting a translation of a @label is currently not supported by Trash. Unpublish the translation instead.', $params);
-      $form['actions']['submit']['#access'] = FALSE;
-    }
-    elseif ($is_entity_multiple_delete_form && $entity_type->isTranslatable()) {
-      $storage = $this->entityTypeManager->getStorage($entity_type->id());
-
-      $can_delete = TRUE;
-      foreach (array_keys($form['entities']['#items'] ?? []) as $item) {
-        [$id, $langcode] = explode(':', $item, 2);
-
-        // All entities have been loaded already in the static cache by the
-        // delete multiple form, so it's ok to single-load them again.
-        $entity = $storage->load($id);
-        assert($entity instanceof TranslatableInterface);
-
-        // Deleting the default translation is considered the same as deleting
-        // the entire entity. When all translations are selected, only the
-        // default langcode will show up in the selections.
-        if (!$entity->getTranslation($langcode)->isDefaultTranslation()) {
-          // If any of the selected translations are not the default translation
-          // of the entity, the multiple deletion can not proceed.
-          $can_delete = FALSE;
-          break;
-        }
-      }
-
-      if (!$can_delete) {
-        $entity_multiple_delete_label = $this->t('Deleting translations of @label is currently not supported by Trash. Unpublish the translations instead.', $params);
-        $form['actions']['submit']['#access'] = FALSE;
-      }
     }
 
     $trash_handler = $this->trashManager->getHandler($entity_type->id());
@@ -259,6 +244,36 @@ class TrashHooks {
 
       $trash_settings->set('enabled_entity_types', $enabled_entity_types)->save();
     }
+  }
+
+  /**
+   * Implements hook_ENTITY_TYPE_insert() for 'configurable_language'.
+   */
+  #[Hook('configurable_language_insert')]
+  public function configurableLanguageInsert(EntityInterface $entity): void {
+    if (count($this->languageManager->getLanguages()) >= 2) {
+      // Need to add translation link templates. Rebuilds are idempotent, so a
+      // >= 2 guard is safe even when several languages are added at once.
+      $this->entityTypeManager->clearCachedDefinitions();
+
+      // Need to add the translation restore and purge routes.
+      $this->routeBuilder->setRebuildNeeded();
+    }
+  }
+
+  /**
+   * Implements hook_ENTITY_TYPE_delete() for 'configurable_language'.
+   */
+  #[Hook('configurable_language_delete')]
+  public function configurableLanguageDelete(EntityInterface $entity): void {
+    // The {language} slug in the restore/purge link templates and routes is
+    // only registered on multilingual sites, so both caches have to be
+    // invalidated together when a language is deleted. Invalidate them
+    // unconditionally: ConfigurableLanguage::postDelete() may schedule a
+    // container rebuild, so the injected language manager is not a reliable
+    // source for a fresh language count here.
+    $this->entityTypeManager->clearCachedDefinitions();
+    $this->routeBuilder->setRebuildNeeded();
   }
 
 }

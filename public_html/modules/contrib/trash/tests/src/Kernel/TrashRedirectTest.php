@@ -8,12 +8,17 @@ use Drupal\redirect\Entity\Redirect;
 use Drupal\trash\Exception\UnrestorableEntityException;
 use Drupal\trash\Hook\TrashHandler\RedirectTrashHandler;
 use Drupal\trash\TrashViewBuilder;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
  * Tests Trash integration with the Redirect module.
- *
- * @group trash
  */
+#[CoversClass(RedirectTrashHandler::class)]
+#[Group('trash')]
+#[RunTestsInSeparateProcesses]
 class TrashRedirectTest extends TrashKernelTestBase {
 
   /**
@@ -38,24 +43,6 @@ class TrashRedirectTest extends TrashKernelTestBase {
     $this->installEntitySchema('redirect');
     $this->installEntitySchema('path_alias');
     $this->installConfig(['redirect', 'system']);
-  }
-
-  /**
-   * Tests that building trash handlers does not build the redirect repository.
-   *
-   * TrashManager holds its handlers in a tagged iterator, so the first
-   * getHandler() call builds every tagged handler. RedirectTrashHandler must
-   * not pull 'redirect.repository' in with it. The repository reads
-   * 'redirect.settings' in its constructor, and a config override that keys
-   * itself by the negotiated interface language turns that into a language
-   * negotiation and a router build.
-   */
-  public function testGetHandlerDoesNotBuildRedirectRepository(): void {
-    $this->assertInstanceOf(RedirectTrashHandler::class, $this->getTrashManager()->getHandler('redirect'));
-    $this->assertFalse(
-      $this->container->initialized('redirect.repository'),
-      "Building trash handlers must not instantiate 'redirect.repository'."
-    );
   }
 
   /**
@@ -90,7 +77,7 @@ class TrashRedirectTest extends TrashKernelTestBase {
 
     $new_redirect = reset($found);
     assert($new_redirect instanceof Redirect);
-    $this->assertEquals('/user', $new_redirect->getRedirectUrl()->toString());
+    $this->assertSame('/user', $new_redirect->getRedirectUrl()->toString());
 
     // Check that restoring the original redirect is not possible.
     $this->expectException(UnrestorableEntityException::class);
@@ -110,6 +97,7 @@ class TrashRedirectTest extends TrashKernelTestBase {
    * trash listing loads the redirect module's plugins, which still use the
    * deprecated annotation style.
    */
+  #[IgnoreDeprecations]
   public function testTrashViewsListing(): void {
     $storage = \Drupal::entityTypeManager()->getStorage('redirect');
 

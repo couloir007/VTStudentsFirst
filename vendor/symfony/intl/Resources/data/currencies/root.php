@@ -14,6 +14,10 @@ return [
             'CA$',
             'CAD',
         ],
+        'CHF' => [
+            'CHF',
+            'CHF',
+        ],
         'CNY' => [
             'CN¥',
             'CNY',
@@ -77,6 +81,10 @@ return [
         'XCD' => [
             'EC$',
             'XCD',
+        ],
+        'XCG' => [
+            'Cg.',
+            'XCG',
         ],
         'XOF' => [
             'F CFA',

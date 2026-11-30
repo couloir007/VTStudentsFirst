@@ -2,26 +2,26 @@
 
 namespace Drupal\geolocation_leaflet\Plugin\geolocation\Geocoder;
 
+use Drupal\geolocation\Attribute\Geocoder;
 use Drupal\Component\Serialization\Json;
-use Drupal\Core\Render\BubbleableMetadata;
 use Drupal\Core\Url;
+use Drupal\Core\Utility\Error;
 use Drupal\geolocation\GeocoderBase;
 use Drupal\geolocation\GeocoderInterface;
-use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Exception\TransferException;
 
 /**
  * Provides the Photon.
- *
- * @Geocoder(
- *   id = "photon",
- *   name = @Translation("Photon"),
- *   description = @Translation("See https://photon.komoot.io for details."),
- *   locationCapable = true,
- *   boundaryCapable = true,
- *   frontendCapable = true,
- *   reverseCapable = true,
- * )
  */
+#[Geocoder(
+  id: 'photon',
+  name: new \Drupal\Core\StringTranslation\TranslatableMarkup('Photon'),
+  description: new \Drupal\Core\StringTranslation\TranslatableMarkup('See https://photon.komoot.io for details.'),
+  locationCapable: TRUE,
+  boundaryCapable: TRUE,
+  frontendCapable: TRUE,
+  reverseCapable: TRUE
+)]
 class Photon extends GeocoderBase implements GeocoderInterface {
 
   /**
@@ -30,19 +30,24 @@ class Photon extends GeocoderBase implements GeocoderInterface {
    * @var string
    *   Photon URL.
    */
-  public $requestBaseUrl = 'https://photon.komoot.io';
+  public string $requestBaseUrl = 'https://photon.komoot.io';
 
   /**
    * {@inheritdoc}
    */
-  protected function getDefaultSettings() {
+  protected function getDefaultSettings(): array {
     $default_settings = parent::getDefaultSettings();
-
-    $default_settings['autocomplete_min_length'] = 1;
 
     $default_settings['location_priority'] = [
       'lat' => '',
       'lng' => '',
+    ];
+
+    $default_settings['bbox'] = [
+      'lat_north_east' => '',
+      'lng_north_east' => '',
+      'lat_south_west' => '',
+      'lng_south_west' => '',
     ];
 
     $default_settings['remove_duplicates'] = FALSE;
@@ -53,19 +58,11 @@ class Photon extends GeocoderBase implements GeocoderInterface {
   /**
    * {@inheritdoc}
    */
-  public function getOptionsForm() {
+  public function getOptionsForm(): array {
 
     $settings = $this->getSettings();
 
     $form = parent::getOptionsForm();
-
-    $form['autocomplete_min_length'] = [
-      '#title' => $this->t('Autocomplete minimal input length'),
-      '#type' => 'number',
-      '#min' => 1,
-      '#step' => 1,
-      '#default_value' => $settings['autocomplete_min_length'],
-    ];
 
     $form['location_priority'] = [
       '#type' => 'geolocation_input',
@@ -73,6 +70,44 @@ class Photon extends GeocoderBase implements GeocoderInterface {
       '#default_value' => [
         'lat' => $settings['location_priority']['lat'],
         'lng' => $settings['location_priority']['lng'],
+      ],
+    ];
+
+    $form['bbox'] = [
+      '#type' => 'fieldset',
+      '#title' => $this->t('Bounding box'),
+      '#description' => $this->t('Unlike the location priority above, this is a hard filter. Addresses outside the box yield no result at all. Leave any value empty to search worldwide.'),
+      'lat_north_east' => [
+        '#type' => 'number',
+        '#title' => $this->t('North East latitude'),
+        '#default_value' => $settings['bbox']['lat_north_east'],
+        '#min' => -90,
+        '#max' => 90,
+        '#step' => 'any',
+      ],
+      'lng_north_east' => [
+        '#type' => 'number',
+        '#title' => $this->t('North East longitude'),
+        '#default_value' => $settings['bbox']['lng_north_east'],
+        '#min' => -180,
+        '#max' => 180,
+        '#step' => 'any',
+      ],
+      'lat_south_west' => [
+        '#type' => 'number',
+        '#title' => $this->t('South West latitude'),
+        '#default_value' => $settings['bbox']['lat_south_west'],
+        '#min' => -90,
+        '#max' => 90,
+        '#step' => 'any',
+      ],
+      'lng_south_west' => [
+        '#type' => 'number',
+        '#title' => $this->t('South West longitude'),
+        '#default_value' => $settings['bbox']['lng_south_west'],
+        '#min' => -180,
+        '#max' => 180,
+        '#step' => 'any',
       ],
     ];
 
@@ -89,41 +124,9 @@ class Photon extends GeocoderBase implements GeocoderInterface {
   /**
    * {@inheritdoc}
    */
-  public function formAttachGeocoder(array &$render_array, $element_name) {
-    parent::formAttachGeocoder($render_array, $element_name);
-
-    $settings = $this->getSettings();
-
-    $render_array['#attached'] = BubbleableMetadata::mergeAttachments(
-      empty($render_array['#attached']) ? [] : $render_array['#attached'],
-      [
-        'library' => [
-          'geolocation_leaflet/geocoder.photon',
-        ],
-        'drupalSettings' => [
-          'geolocation' => [
-            'geocoder' => [
-              $this->getPluginId() => [
-                'autocompleteMinLength' => empty($this->configuration['autocomplete_min_length']) ? 1 : (int) $this->configuration['autocomplete_min_length'],
-                'locationPriority' => [
-                  'lat' => $settings['location_priority']['lat'],
-                  'lon' => $settings['location_priority']['lng'],
-                ],
-                'removeDuplicates' => $settings['remove_duplicates'],
-              ],
-            ],
-          ],
-        ],
-      ]
-    );
-  }
-
-  /**
-   * {@inheritdoc}
-   */
-  public function geocode($address) {
+  public function geocode(string $address): ?array {
     if (empty($address)) {
-      return FALSE;
+      return NULL;
     }
 
     $options = [
@@ -136,6 +139,30 @@ class Photon extends GeocoderBase implements GeocoderInterface {
       $options['lang'] = $lang;
     }
 
+    $settings = $this->getSettings();
+
+    if (
+      is_numeric($settings['location_priority']['lat'])
+      && is_numeric($settings['location_priority']['lng'])
+    ) {
+      $options['lat'] = $settings['location_priority']['lat'];
+      $options['lon'] = $settings['location_priority']['lng'];
+    }
+
+    if (
+      is_numeric($settings['bbox']['lng_south_west'])
+      && is_numeric($settings['bbox']['lat_south_west'])
+      && is_numeric($settings['bbox']['lng_north_east'])
+      && is_numeric($settings['bbox']['lat_north_east'])
+    ) {
+      $options['bbox'] = implode(',', [
+        $settings['bbox']['lng_south_west'],
+        $settings['bbox']['lat_south_west'],
+        $settings['bbox']['lng_north_east'],
+        $settings['bbox']['lat_north_east'],
+      ]);
+    }
+
     $url = Url::fromUri($this->requestBaseUrl . '/api/', [
       'query' => $options,
     ]);
@@ -143,15 +170,16 @@ class Photon extends GeocoderBase implements GeocoderInterface {
     try {
       $result = Json::decode(\Drupal::httpClient()->get($url->toString())->getBody());
     }
-    catch (RequestException $e) {
-      \Drupal::logger('geolocation')->warning($e->getMessage());
-      return FALSE;
+    catch (TransferException $e) {
+      $logger = \Drupal::logger('geolocation');
+      Error::logException($logger, $e);
+      return NULL;
     }
 
     $location = [];
 
     if (empty($result['features'][0])) {
-      return FALSE;
+      return NULL;
     }
     else {
       $location['location'] = [
@@ -179,7 +207,7 @@ class Photon extends GeocoderBase implements GeocoderInterface {
   /**
    * {@inheritdoc}
    */
-  public function reverseGeocode($latitude, $longitude) {
+  public function reverseGeocode(float $latitude, float $longitude): ?array {
     $url = Url::fromUri($this->requestBaseUrl . '/reverse', [
       'query' => [
         'lat' => $latitude,
@@ -191,18 +219,19 @@ class Photon extends GeocoderBase implements GeocoderInterface {
     try {
       $result = Json::decode(\Drupal::httpClient()->get($url->toString())->getBody());
     }
-    catch (RequestException $e) {
-      \Drupal::logger('geolocation')->warning($e->getMessage());
-      return FALSE;
+    catch (TransferException $e) {
+      $logger = \Drupal::logger('geolocation');
+      Error::logException($logger, $e);
+      return NULL;
     }
 
     if (empty($result['features'][0]['properties'])) {
-      return FALSE;
+      return NULL;
     }
 
-    $countries = \Drupal::service('address.country_repository')->getList();
+    $countries = \Drupal::hasService('address.country_repository') ? \Drupal::service('address.country_repository')->getList() : NULL;
     $address_atomics = [];
-    foreach ($result['features'] as $id => $entry) {
+    foreach ($result['features'] as $entry) {
       if (empty($entry['properties']['osm_type'])) {
         continue;
       }
@@ -210,21 +239,25 @@ class Photon extends GeocoderBase implements GeocoderInterface {
       switch ($entry['properties']['osm_type']) {
         case 'N':
           $address_atomics = [
-            'houseNumber' => !empty($entry['properties']['housenumber']) ? $entry['properties']['housenumber'] : '',
-            'road' => $entry['properties']['street'],
-            'city' => $entry['properties']['city'],
-            'postcode' => $entry['properties']['postcode'],
-            'state' => $entry['properties']['state'],
-            'country' => $entry['properties']['country'],
-            'countryCode' => array_search($entry['properties']['country'], $countries),
-            'county' => $entry['properties']['county'],
+            'houseNumber' => $entry['properties']['housenumber'] ?? '',
+            'road' => $entry['properties']['street'] ?? '',
+            'city' => $entry['properties']['city'] ?? '',
+            'postcode' => $entry['properties']['postcode'] ?? '',
+            'state' => $entry['properties']['state'] ?? '',
+            'country' => $entry['properties']['country'] ?? '',
           ];
+          if ($entry['properties']['countrycode'] ?? FALSE) {
+            $address_atomics['countryCode'] = $entry['properties']['countrycode'];
+          }
+          elseif ($countries && array_search($entry['properties']['country'], $countries)) {
+            $address_atomics['countryCode'] = array_search($entry['properties']['country'], $countries);
+          }
           break 2;
       }
     }
 
     if (empty($address_atomics)) {
-      return FALSE;
+      return NULL;
     }
 
     return [

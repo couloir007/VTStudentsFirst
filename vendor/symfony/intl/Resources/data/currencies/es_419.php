@@ -22,13 +22,17 @@ return [
             'KZT',
             'tenge kazajo',
         ],
-        'MWK' => [
-            'MWK',
-            'kwacha malauí',
-        ],
         'NIO' => [
             'NIO',
             'córdoba nicaragüense',
+        ],
+        'SLE' => [
+            'SLE',
+            'leone',
+        ],
+        'SLL' => [
+            'SLL',
+            'leones (1964—2022)',
         ],
         'THB' => [
             'THB',
@@ -44,7 +48,7 @@ return [
         ],
         'VND' => [
             'VND',
-            'dong',
+            'dong vietnamita',
         ],
     ],
 ];

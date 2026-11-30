@@ -1,0 +1,29 @@
+uuid: 40181090-6e74-48ac-b593-ee46939bee1a
+langcode: en
+status: true
+dependencies:
+  module:
+    - upgrade_status
+title: 'Default cron handler'
+id: upgrade_status_cron
+weight: 0
+module: upgrade_status
+callback: 'upgrade_status#cron'
+scheduler:
+  id: simple
+  configuration:
+    rules:
+      - '*/15+@ * * * *'
+launcher:
+  id: serial
+  configuration:
+    timeouts:
+      lock_timeout: 3600
+    launcher:
+      thread: 0
+logger:
+  id: database
+  configuration:
+    method: '3'
+    expire: 1209600
+    retain: 1000
